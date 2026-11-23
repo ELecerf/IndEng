@@ -25,6 +25,7 @@ class Post:
     series_start: float = 0.
     lot_size: int = 0
     consecutive: int = 0
+    waiting_since: float | None = None
 
 
 from demand import orders
@@ -154,6 +155,7 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
                     post.pending.clear()
                 if not post.pending:
                     if not post.queue:
+                        post.waiting_since = None
                         continue
                     local_queue = post.queue
                     if "seriesFraction" in cfg and (cfg.get("seriesScope","bottleneck") == "all" or p == cfg["bottleneck"]):
@@ -176,13 +178,23 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
                     post.pending = select_batch(local_queue, lambda i: jobs[i][2], lambda i: jobs[i][1],
                                                 post.family, sizes[p], min_sizes[p], wait, t, selected_rule, cfg.get("minimumByOrder"))
                     if not post.pending:
+                        if post.waiting_since is None:
+                            post.waiting_since = t
                         continue
                     post.lot_size = len(post.pending)
+                    voluntary_wait = 0 if post.waiting_since is None else t - post.waiting_since
+                    post.waiting_since = None
+                    oldest = min(post.pending)[1]
+                    requested_minimum = (cfg.get("minimumByOrder") or min_sizes)[oldest] \
+                        if cfg.get("minimumByOrder") else min_sizes[p]
                     if observer is not None:
-                        observer.batch(t, p, len(post.pending), min_sizes[p])
+                        observer.batch(t, p, len(post.pending), requested_minimum, voluntary_wait)
                     if trace is not None:
                         counts = Counter(jobs[j][2] for _,j in post.queue)
                         trace["lots"].append((t,p,len(post.pending),sum(v>=2 for v in counts.values())))
+                        trace["lot_origins"].append((t, p, len(post.pending), requested_minimum,
+                                                     voluntary_wait,
+                                                     "apres_attente" if voluntary_wait > 0 else "spontane"))
                         trace["opportunites2"].append((t, p, sum(v >= 2 for v in counts.values())))
                         if "opportunites" in trace:
                             eligible = sum(count >= 2 for count in counts.values()) if sizes[p]>1 and rule!="fifo" else 0

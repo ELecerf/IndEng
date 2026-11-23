@@ -1,6 +1,7 @@
 """Plan factoriel apparié : avance individuelle et couverture demandée."""
 import math
 import numpy as np
+from collections import defaultdict
 from itertools import product
 from functools import partial
 from concurrent.futures import ProcessPoolExecutor
@@ -40,14 +41,41 @@ def replicate(seed, points):
             signature = tuple(minimums)
             reused = signature in cache
             if not reused:
-                cache[signature], = simulate(dict(cfg,coveragePercent=coverage,orderWindowsHours=windows,familyDemandRates=rates, strictMinimum=True, maxBatchWaitHours=math.inf),jobs,math.inf,[math.inf]*len(cfg["capacity"]),cfg["size"],1,
-                          [(bounds[0]+2*cycle,bounds[-1]+2*cycle)])
+                trace = defaultdict(list)
+                metrics, = simulate(dict(cfg,coveragePercent=coverage,orderWindowsHours=windows,
+                                    familyDemandRates=rates, strictMinimum=True,
+                                    maxBatchWaitHours=math.inf), jobs, math.inf,
+                                    [math.inf]*len(cfg["capacity"]), cfg["size"], 1,
+                                    [(bounds[0]+2*cycle,bounds[-1]+2*cycle)], trace)
+                measured = [event for event in trace["lot_origins"]
+                            if bounds[0]+2*cycle <= event[0] < bounds[-1]+2*cycle
+                            and event[2] > 1]
+                batching = dict(
+                    regroupements_spontanes=sum(event[5] == "spontane" for event in measured),
+                    regroupements_apres_attente=sum(event[5] == "apres_attente" for event in measured),
+                    attente_volontaire_lots_h=sum(event[4] for event in measured),
+                    taille_regroupement_moyenne=(sum(event[2] for event in measured) / len(measured)
+                                                if measured else 0))
+                for station in range(len(cfg["capacity"])):
+                    at_station = [event for event in measured if event[1] == station]
+                    suffix = f"_p{station + 1}"
+                    batching[f"regroupements_spontanes{suffix}"] = sum(
+                        event[5] == "spontane" for event in at_station)
+                    batching[f"regroupements_apres_attente{suffix}"] = sum(
+                        event[5] == "apres_attente" for event in at_station)
+                    batching[f"attente_volontaire_lots_h{suffix}"] = sum(
+                        event[4] for event in at_station)
+                cache[signature] = metrics, batching
             cohort=[i for i,j in enumerate(jobs) if bounds[0]+2*cycle<=j[1]<bounds[-1]+2*cycle]
-            m = cache[signature]
+            m, batching = cache[signature]
+            work_over_window = [100 * sum(jobs[i][3]) / windows[i] for i in cohort]
             rows.append(dict(graine=seed,avance_pct=advance,couverture_cible_pct=coverage,
                 reutilise=reused, lot_min=min(minimums[i] for i in cohort),
                 lot_max=max(minimums[i] for i in cohort), promis=m["n"],a_heure=m["a_heure"],couverture_arrondie_pct=sum(
-                    100*minimums[i]/rates[jobs[i][2]]/windows[i] for i in cohort)/len(cohort)))
+                    100*minimums[i]/rates[jobs[i][2]]/windows[i] for i in cohort)/len(cohort),
+                w_sur_fenetre_pct=sum(work_over_window)/len(work_over_window),
+                w_sur_fenetre_p90_pct=float(np.quantile(work_over_window, .9)),
+                **batching))
     return rows
 
 
@@ -70,8 +98,16 @@ def summarize(data):
         draws = np.random.default_rng(2026).integers(len(g),size=(5000,len(g)))
         rates = 100*g.a_heure.to_numpy()[draws].sum(axis=1)/g.promis.to_numpy()[draws].sum(axis=1)
         lo,hi = np.quantile(rates,[.025,.975])
-        rows.append(dict(avance=x,couverture=y,otd=100*g.a_heure.sum()/g.promis.sum(),
-                         bas=lo,haut=hi,lot_min=g.lot_min.min(),lot_max=g.lot_max.max()))
+        row = dict(avance=x,couverture=y,otd=100*g.a_heure.sum()/g.promis.sum(),
+                   bas=lo,haut=hi,lot_min=g.lot_min.min(),lot_max=g.lot_max.max())
+        for name in ("w_sur_fenetre_pct", "w_sur_fenetre_p90_pct"):
+            if name in g:
+                row[name] = g[name].mean()
+        for name in [column for column in data.columns if column.startswith((
+                "regroupements_spontanes", "regroupements_apres_attente",
+                "attente_volontaire_lots_h", "taille_regroupement_moyenne"))]:
+            row[name] = g[name].mean()
+        rows.append(row)
     return pd.DataFrame(rows)
 
 

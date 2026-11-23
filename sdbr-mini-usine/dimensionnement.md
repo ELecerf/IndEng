@@ -34,3 +34,20 @@ Chaque campagne produit un fichier `couverture-demande.csv`, avec une ligne par 
 Le moteur accepte coveragePercent (0 à 100), familyDemandRates (fréquences par famille en OF/h) et, pour une fenêtre propre à chaque OF, orderWindowsHours. Le minimum est arrondi à l’entier le plus proche, avec un plancher d’un OF. Le plafond technique du lot est augmenté automatiquement pour permettre ce minimum. Les campagnes carte_otd et plan_pourcentages utilisent ce calcul commun. Une couverture de 100 % avec une fenêtre de 1 000 h et une demande de 0,04 OF/h donne 40 OF minimum, même si le plafond historique était 16.
 
 Les tampons intermédiaires et la limite d’attente continuent à intervenir dans le comportement physique du poste. Le minimum demandé peut donc dépasser le lot réellement formé, notamment après expiration de l’attente maximale. Les anciennes cartes calculées avec plafonnement à 16 restent des résultats de l’ancienne règle et nécessitent une nouvelle exécution pour représenter cette version.
+
+### Regroupement spontané ou obtenu par attente
+
+La carte enregistre désormais l’origine de chaque regroupement, au total et pour chaque poste :
+
+- `regroupements_spontanes` : le minimum compatible est déjà présent lorsque le poste devient disponible ;
+- `regroupements_apres_attente` : le poste est disponible et possède du travail, mais attend volontairement de nouveaux OF compatibles pour atteindre le minimum ;
+- `attente_volontaire_lots_h` : somme de ces attentes, hors temps pendant lequel le poste était encore occupé ;
+- `taille_regroupement_moyenne` : nombre moyen d’OF dans les regroupements observés.
+
+Les suffixes `_p1`, `_p2`, etc. donnent les mêmes compteurs par poste. Les infobulles de la carte HTML montrent les deux origines et l’attente cumulée. Il faut recalculer la campagne pour remplir ces nouvelles colonnes : un ancien CSV ne contient pas cette information.
+
+### Part de la fenêtre consommée par le travail : W/F
+
+Pour chaque OF, `W` est la somme de ses temps opératoires sur tous les postes et `F` sa fenêtre entre lancement autorisé et date promise. La campagne enregistre la moyenne et le percentile 90 de `100 × W/F` parmi les OF dont la promesse est mesurée. Le troisième graphique de la carte HTML montre l’OTD en fonction du `W/F` moyen, avec une courbe par couverture de regroupement. L’axe est logarithmique afin de rendre visibles les valeurs proches de 1 %.
+
+Cette représentation sépare deux effets : `W/F` indique combien de marge temporelle possède un OF avant même les files et les aléas ; la couverture du regroupement indique quelle part de cette marge le poste est autorisé à consommer pour constituer un lot.

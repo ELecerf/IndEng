@@ -33,20 +33,35 @@ for x in sorted(set(exploration.avance) | set(confirmed.avance)):
 pd.DataFrame(decision).to_csv(OUT/"carte-10-100-decision.csv",index=False)
 
 surface = exploration[exploration.couverture > 0].pivot(index="couverture",columns="avance",values="otd")
-fig = make_subplots(rows=1,cols=2,specs=[[{"type":"scene"},{"type":"xy"}]],
-                    subplot_titles=("Relief de l’OTD", "Réglages vus du dessus"))
+fig = make_subplots(rows=1,cols=3,specs=[[{"type":"scene"},{"type":"xy"},{"type":"xy"}]],
+                    column_widths=[.42,.28,.30],
+                    subplot_titles=("Relief de l’OTD", "Réglages vus du dessus",
+                                    "OTD selon la part de fenêtre consommée par le travail"))
 fig.add_trace(go.Surface(x=surface.columns,y=surface.index,z=surface.values,colorscale="Viridis",
                          colorbar=dict(title="OTD (%)",x=.44),opacity=.8,name="Grille 10–100 %"),1,1)
 fig.add_trace(go.Surface(x=[10,100],y=[10,100],z=[[95,95],[95,95]],showscale=False,opacity=.22,
                          colorscale=[[0,"#bf5736"],[1,"#bf5736"]],name="Objectif de 95 %",hoverinfo="skip"),1,1)
+def details(frame):
+    if "regroupements_spontanes" not in frame:
+        return frame.otd.map(lambda v:f"Campagne : {v:.1f} % à l’heure")
+    total = frame.regroupements_spontanes + frame.regroupements_apres_attente
+    spontaneous_share = 100 * frame.regroupements_spontanes / total.where(total > 0, 1)
+    return pd.Series([
+        (f"Campagne : {row.otd:.1f} % à l’heure"
+         f"<br>Regroupements spontanés : {row.regroupements_spontanes:.1f} ({share:.0f} %)"
+         f"<br>Regroupements après attente : {row.regroupements_apres_attente:.1f}"
+         f"<br>Attente volontaire cumulée : {row.attente_volontaire_lots_h:.1f} h")
+        for row, share in zip(frame.itertuples(), spontaneous_share)], index=frame.index)
+
+
 hover="Avance %{x}%<br>Couverture %{y}%<br>%{text}<extra></extra>"
 fig.add_trace(go.Scatter3d(x=exploration.avance,y=exploration.couverture,z=exploration.otd,
                           mode="markers",marker=dict(size=2,color="#182833"),
-                          text=exploration.otd.map(lambda v:f"Campagne : {v:.1f} % à l’heure"),
+                          text=details(exploration),
                           hovertemplate=hover,name="Campagne"),1,1)
 fig.add_trace(go.Scatter(x=exploration.avance,y=exploration.couverture,mode="markers",
                          marker=dict(color="#b8bec5",size=5),showlegend=False,
-                         text=exploration.otd.map(lambda v:f"Campagne : {v:.1f} % à l’heure"),
+                         text=details(exploration),
                          hovertemplate=hover),1,2)
 for state,color in [("Objectif confirmé","#23845d"),("Sous 95 %","#ad3b36"),("Incertain","#bd8411")]:
     g=confirmed[confirmed.statut==state]
@@ -56,12 +71,23 @@ for state,color in [("Objectif confirmé","#23845d"),("Sous 95 %","#ad3b36"),("I
                               showlegend=False),1,1)
     fig.add_trace(go.Scatter(x=g.avance,y=g.couverture,mode="markers",
                             marker=dict(size=7,color=color),text=labels,hovertemplate=hover,name=state),1,2)
+if "w_sur_fenetre_pct" in exploration:
+    for coverage, group in exploration.groupby("couverture"):
+        group = group.sort_values("w_sur_fenetre_pct")
+        fig.add_trace(go.Scatter(
+            x=group.w_sur_fenetre_pct, y=group.otd, mode="lines+markers",
+            marker=dict(size=5), line=dict(width=1.5),
+            name=f"Regroupement {coverage:g} %", legendgroup=f"coverage-{coverage:g}",
+            text=details(group),
+            hovertemplate="W/F moyen %{x:.2f} %<br>OTD %{y:.1f} %<br>%{text}<extra></extra>"), 1, 3)
 fig.update_layout(title="Livraisons à l’heure selon l’avance au lancement et la couverture du lot<br><sup>100 % en bas · plan orange à 95 % · surface entre les points d’exploration</sup>",
-                  template="plotly_white",height=660,scene=dict(xaxis_title="Avance (% du délai client)",
+                  template="plotly_white",height=660,width=1500,scene=dict(xaxis_title="Avance (% du délai client)",
                   yaxis=dict(title="Couverture (% de la fenêtre)",range=[10,100]),xaxis=dict(range=[10,100]),zaxis=dict(title="OTD (%)",range=[100,0])),
                   legend=dict(orientation="h",y=-.17))
 fig.update_xaxes(title_text="Avance (% du délai client)",row=1,col=2)
 fig.update_yaxes(title_text="Couverture (% de la fenêtre)",range=[10,100],row=1,col=2)
+fig.update_xaxes(title_text="W/F moyen (%)",type="log",autorange="reversed",row=1,col=3)
+fig.update_yaxes(title_text="OTD (%)",range=[100,0],row=1,col=3)
 fig.write_html(OUT/"carte-10-100.html",include_plotlyjs=True)
 # Le lien principal ouvre toujours la carte complète courante.
 (OUT/"carte-otd.html").write_bytes((OUT/"carte-10-100.html").read_bytes())

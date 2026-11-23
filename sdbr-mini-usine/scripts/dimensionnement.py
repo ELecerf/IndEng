@@ -62,7 +62,9 @@ class Observe:
         self.plan = plan
         self.backlog = 0.
         self.phase = [dict(encours=0., actif=0., attente=0., arrivee_goulot=0., reglages=0.,
-                           lots=0, expiration=0, operations=0, changements=0, rival_heures=0.) for _ in range(4)]
+                           lots=0, expiration=0, operations=0, changements=0, rival_heures=0.,
+                           regroupements_spontanes=0, regroupements_apres_attente=0,
+                           attente_volontaire_lots_h=0.) for _ in range(4)]
         self.snapshots = {}
         self.setup = [0.] * len(jobs)
         self.rival_delay = [0.] * len(jobs)
@@ -87,7 +89,7 @@ class Observe:
             if phase is not None:
                 self.phase[phase]["arrivee_goulot"] += work
 
-    def batch(self, t, p, n, minimum):
+    def batch(self, t, p, n, minimum, voluntary_wait=0):
         if p == self.p:
             if self.batch_phase is not None:
                 self.phase[self.batch_phase]["of_lots"] += self.batch_count
@@ -96,6 +98,9 @@ class Observe:
             if phase is not None:
                 self.phase[phase]["lots"] += 1
                 self.phase[phase]["expiration"] += n < minimum
+                self.phase[phase]["regroupements_spontanes"] += n > 1 and voluntary_wait == 0
+                self.phase[phase]["regroupements_apres_attente"] += n > 1 and voluntary_wait > 0
+                self.phase[phase]["attente_volontaire_lots_h"] += voluntary_wait
 
     def start(self, t, p, i, setup, station):
         self.setup[i] += setup

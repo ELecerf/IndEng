@@ -254,3 +254,20 @@ def test_coverage_percentage_exceeds_old_lot_cap():
     simulate(cfg,jobs,1000,[],16,1,[(0,1000)],trace)
     assert trace["lots"][0][2] == 40
     assert len(trace["shipped"]) == 40
+
+
+def test_trace_distinguishes_spontaneous_batch_from_batch_after_waiting():
+    cfg = resolve_line(dict(line=dict(stationCount=1, bottleneckIndex=0,
+        families={"A":dict(regularHours=1, bottleneckHours=1)}),
+        warmup=0, arrivalEnd=20, maxBatchWaitHours=float("inf"),
+        dispatchRule="family_fifo", minLotSize=2))
+
+    spontaneous = defaultdict(list)
+    simulate(cfg, [(0, 20, "A", [1]), (0, 20, "A", [1])], 20, [], 2, 1,
+             [(0, 20)], spontaneous)
+    assert spontaneous["lot_origins"] == [(0, 0, 2, 2, 0, "spontane")]
+
+    after_waiting = defaultdict(list)
+    simulate(cfg, [(0, 20, "A", [1]), (5, 20, "A", [1])], 20, [], 2, 1,
+             [(0, 20)], after_waiting)
+    assert after_waiting["lot_origins"] == [(5, 0, 2, 2, 5, "apres_attente")]
