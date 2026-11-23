@@ -92,6 +92,40 @@ fig.write_html(OUT/"carte-10-100.html",include_plotlyjs=True)
 # Le lien principal ouvre toujours la carte complète courante.
 (OUT/"carte-otd.html").write_bytes((OUT/"carte-10-100.html").read_bytes())
 
+# Vue dédiée : W/F doit être un axe principal, pas une information secondaire.
+if "w_sur_fenetre_pct" in exploration:
+    wf = exploration.pivot(index="couverture", columns="avance", values="w_sur_fenetre_pct")
+    z = exploration.pivot(index="couverture", columns="avance", values="otd")
+    # W/F ne dépend pratiquement pas de la couverture ; la moyenne évite de laisser
+    # les minuscules écarts Monte-Carlo déformer l'axe commun de la carte.
+    x_wf = wf.mean(axis=0).to_numpy()
+    dedicated = make_subplots(rows=1, cols=2,
+        subplot_titles=("Carte de l’OTD", "Courbes par niveau de regroupement"),
+        column_widths=[.48, .52])
+    dedicated.add_trace(go.Heatmap(
+        x=x_wf, y=z.index, z=z.to_numpy(), colorscale="Viridis_r",
+        zmin=0, zmax=100, colorbar=dict(title="OTD (%)", x=.46),
+        hovertemplate="W/F moyen %{x:.2f} %<br>Regroupement %{y:g} %<br>OTD %{z:.1f} %<extra></extra>"), 1, 1)
+    for coverage, group in exploration.groupby("couverture"):
+        group = group.sort_values("w_sur_fenetre_pct", ascending=False)
+        dedicated.add_trace(go.Scatter(
+            x=group.w_sur_fenetre_pct, y=group.otd, mode="lines+markers",
+            name=f"Regroupement {coverage:g} %", marker=dict(size=6),
+            text=details(group),
+            hovertemplate="W/F moyen %{x:.2f} %<br>OTD %{y:.1f} %<br>%{text}<extra></extra>"), 1, 2)
+    dedicated.update_layout(
+        title=("OTD en fonction de W/F et du regroupement"
+               "<br><sup>W = somme des temps opératoires d’un OF · F = fenêtre de lancement</sup>"),
+        template="plotly_white", height=720, width=1450,
+        legend=dict(orientation="h", y=-.19))
+    dedicated.update_xaxes(title_text="W/F moyen (%) — davantage de marge vers la droite",
+                           type="log", autorange="reversed", row=1, col=1)
+    dedicated.update_yaxes(title_text="Regroupement (% de la fenêtre)", row=1, col=1)
+    dedicated.update_xaxes(title_text="W/F moyen (%) — davantage de marge vers la droite",
+                           type="log", autorange="reversed", row=1, col=2)
+    dedicated.update_yaxes(title_text="OTD (%)", range=[0, 100], row=1, col=2)
+    dedicated.write_html(OUT/"carte-otd-w-sur-fenetre.html", include_plotlyjs=True)
+
 pdf, (ax, top) = plt.subplots(1,2,figsize=(12,5),subplot_kw={},layout="constrained")
 ax.remove()
 ax=pdf.add_subplot(121,projection="3d")
