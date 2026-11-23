@@ -1,0 +1,8 @@
+{
+  "source": "scenario-lot-fenetre-coef.json",
+  "windows": [5, 8, 24], "intermediateWindows": [6, 12, 16],
+  "minimums": [1, 2, 4, 6, 8, 12], "cv": [0.2, 0.6, 1.0],
+  "warmupCycles": 2, "followupCycles": 1,
+  "explorationSeeds": [17000, 10], "confirmationSeeds": [18000, 10],
+  "review": [2, 4, 8], "target": 95, "recoveryBandHours": 7, "recoveryHoldHours": 24
+}

@@ -228,3 +228,29 @@ def test_zone_couleur_quatre_tiers():
     assert zone_couleur(0.5)=="jaune" and zone_couleur(2/3)=="jaune"
     assert zone_couleur(0.9)=="rouge" and zone_couleur(1.0)=="rouge"
     assert zone_couleur(1.5)=="noir"
+
+
+def test_review_after_counts_across_batches_only_when_another_family_waits():
+    cfg = resolve_line(dict(line=dict(stationCount=1, bottleneckIndex=0,
+        families={f:dict(regularHours=1,bottleneckHours=1) for f in "AB"}),
+        warmup=0,arrivalEnd=40,maxBatchWaitHours=168,dispatchRule="family_fifo"))
+    jobs = [(0,30,f,[1]) for f in "AAAAAAB"]
+    for review, expected in [(0, "AAAAAAB"), (2, "AABAAAA"), (4, "AAAABAA")]:
+        trace = defaultdict(list)
+        simulate(dict(cfg, reviewAfter=review),jobs,40,[],3,1,[(0,40)],trace)
+        assert "".join(jobs[i][2] for _,_,i,*_ in trace["starts"]) == expected
+
+
+def test_coverage_percentage_exceeds_old_lot_cap():
+    from policies import coverage_minimums
+    jobs = [(0, 1000, "A", [1])] * 40
+    assert coverage_minimums(jobs, [1000]*40, {"A": .04}, 100) == [40]*40
+    assert coverage_minimums(jobs, [1000]*40, {"A": .04}, 50) == [20]*40
+    cfg = dict(stations=["P1"], bottleneck=0, setupHours=[0],
+               warmup=0, arrivalEnd=1000, maxBatchWaitHours=168,
+               dispatchRule="family_fifo", coveragePercent=100,
+               familyDemandRates={"A": .04})
+    trace = defaultdict(list)
+    simulate(cfg,jobs,1000,[],16,1,[(0,1000)],trace)
+    assert trace["lots"][0][2] == 40
+    assert len(trace["shipped"]) == 40

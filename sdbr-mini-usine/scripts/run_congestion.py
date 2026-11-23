@@ -9,7 +9,7 @@ from random import Random
 
 import pandas as pd
 from collections import Counter
-from policies import RULES, release_time, select_batch
+from policies import coverage_minimums, RULES, release_time, select_batch
 from line_config import resolve_line
 
 
@@ -24,13 +24,20 @@ class Post:
     blocked: bool = False
     series_start: float = 0.
     lot_size: int = 0
+    consecutive: int = 0
 
 
 from demand import orders
 
 
-def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None):
+def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None, observer=None):
     cfg = resolve_line(cfg)
+    if "coveragePercent" in cfg:
+        windows = cfg.get("orderWindowsHours", [window] * len(jobs))
+        minimums = coverage_minimums(jobs, windows, cfg["familyDemandRates"], cfg["coveragePercent"])
+        cfg = dict(cfg, minimumByOrder=minimums)
+        needed = max(minimums, default=1)
+        size = max(size, needed) if isinstance(size, int) else [max(s, needed) for s in size]
     count = len(cfg["stations"])
     sizes = [size]*count if isinstance(size, int) else list(size)
     if len(sizes) != count or any(type(s) is not int or s < 1 for s in sizes):
@@ -55,6 +62,8 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
     posts = [Post() for _ in cfg["stations"]]
     def ajouter(p, t, i):
         post = posts[p]
+        if observer is not None:
+            observer.arrival(t, p, i)
         if ((post.pending or post.active is not None) and jobs[i][2] == post.family
                 and post.lot_size < sizes[p]):
             post.pending.append((t, i))
@@ -138,7 +147,14 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
                                 post.blocked = True
                 if post.active is not None or post.blocked:
                     continue
+                limit_count = cfg.get("reviewAfter")
+                if limit_count and post.consecutive >= limit_count and any(
+                        jobs[j][2] != post.family for _, j in post.queue):
+                    post.queue.extend(post.pending)
+                    post.pending.clear()
                 if not post.pending:
+                    if not post.queue:
+                        continue
                     local_queue = post.queue
                     if "seriesFraction" in cfg and (cfg.get("seriesScope","bottleneck") == "all" or p == cfg["bottleneck"]):
                         fraction = cfg["seriesFraction"]
@@ -153,11 +169,17 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
                         selected_rule, wait = "batch_fifo", 0
                     else:
                         selected_rule, wait = rule, cfg["maxBatchWaitHours"]
+                    if limit_count and post.consecutive >= limit_count:
+                        rivals = [e for e in post.queue if jobs[e[1]][2] != post.family]
+                        if rivals:
+                            local_queue = rivals
                     post.pending = select_batch(local_queue, lambda i: jobs[i][2], lambda i: jobs[i][1],
-                                                post.family, sizes[p], min_sizes[p], wait, t, selected_rule)
+                                                post.family, sizes[p], min_sizes[p], wait, t, selected_rule, cfg.get("minimumByOrder"))
                     if not post.pending:
                         continue
                     post.lot_size = len(post.pending)
+                    if observer is not None:
+                        observer.batch(t, p, len(post.pending), min_sizes[p])
                     if trace is not None:
                         counts = Counter(jobs[j][2] for _,j in post.queue)
                         trace["lots"].append((t,p,len(post.pending),sum(v>=2 for v in counts.values())))
@@ -191,6 +213,9 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
                     if trace is not None and post.family and "series" in trace:
                         trace["series"].append((post.series_start,t,p))
                     post.series_start = t
+                if observer is not None:
+                    observer.start(t, p, i, setup, post)
+                post.consecutive = post.consecutive + 1 if post.family == family else 1
                 post.active, post.family = i, family
                 post.end = t + setup + jobs[i][3][p]
                 if trace is not None and "inversions" in trace:
@@ -221,8 +246,14 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
         if len(shipped) == len(jobs):
             break
         nxt = min(future)
+        if nxt == inf and cfg.get("strictMinimum"):
+            # Les OF restant dans les lots incomplets demeurent non livrés.
+            shipped.update((i, inf) for i in range(len(jobs)) if i not in shipped)
+            break
         if nxt == inf:
             raise RuntimeError("Ligne bloquée sans événement futur")
+        if observer is not None:
+            observer.interval(t, nxt, wip, goulot)
         dt = max(0, min(nxt,stop)-max(t,start))
         if trace is not None and "paires_heures" in trace and periods and any(s >= 2 for s in sizes) and rule != "fifo":
             duration = max(0, min(nxt, periods[-1][1])-max(t, periods[0][0]))
@@ -246,6 +277,8 @@ def simulate(cfg, jobs, window, capacity, size, transfer, periods=(), trace=None
             queue_area[i] += len(p.queue)*dt
         full_hours += sum(len(p.queue) == c for p,c in zip(posts[1:],capacity))*dt
         t = nxt
+    if observer is not None:
+        observer.finish(shipped, releases)
     if periods:
         if trace is not None:
             trace.update(shipped=shipped, releases=releases)
