@@ -58,11 +58,13 @@ for state,color in [("Objectif confirmé","#23845d"),("Sous 95 %","#ad3b36"),("I
                             marker=dict(size=7,color=color),text=labels,hovertemplate=hover,name=state),1,2)
 fig.update_layout(title="Livraisons à l’heure selon l’avance au lancement et la couverture du lot<br><sup>100 % en bas · plan orange à 95 % · surface entre les points d’exploration</sup>",
                   template="plotly_white",height=660,scene=dict(xaxis_title="Avance (% du délai client)",
-                  yaxis_title="Couverture (% de la fenêtre)",zaxis=dict(title="OTD (%)",range=[100,0])),
+                  yaxis=dict(title="Couverture (% de la fenêtre)",range=[10,100]),xaxis=dict(range=[10,100]),zaxis=dict(title="OTD (%)",range=[100,0])),
                   legend=dict(orientation="h",y=-.17))
 fig.update_xaxes(title_text="Avance (% du délai client)",row=1,col=2)
-fig.update_yaxes(title_text="Couverture (% de la fenêtre)",row=1,col=2)
+fig.update_yaxes(title_text="Couverture (% de la fenêtre)",range=[10,100],row=1,col=2)
 fig.write_html(OUT/"carte-10-100.html",include_plotlyjs=True)
+# Le lien principal ouvre toujours la carte complète courante.
+(OUT/"carte-otd.html").write_bytes((OUT/"carte-10-100.html").read_bytes())
 
 pdf, (ax, top) = plt.subplots(1,2,figsize=(12,5),subplot_kw={},layout="constrained")
 ax.remove()
