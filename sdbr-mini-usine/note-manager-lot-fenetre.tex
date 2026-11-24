@@ -1,0 +1,28 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=18mm]{geometry}
+\usepackage{xcolor,booktabs,array,graphicx}
+\definecolor{petrole}{HTML}{15564F}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{7pt}
+\begin{document}
+{\sffamily\color{petrole} GESTION DE PRODUCTION \hfill NOTE DE DÉCISION}\par
+{\sffamily\bfseries\LARGE Faut-il lancer les commandes plus tôt ?}\par
+\textbf{Décision proposée.} Autoriser le lancement des ordres environ 272 heures avant la date promise, en laissant chaque poste démarrer dès le premier ordre disponible. Dans cette usine simulée, ce réglage livre 98,8\,\% des ordres à l'heure. Un poste peut toujours regrouper les ordres compatibles déjà présents.
+\section*{Ce que change la règle de lot}
+On rejoue les mêmes commandes. Dans un cas, un seul ordre suffit pour démarrer. Dans l'autre, le minimum augmente avec l'avance de lancement. Pour lire les graphiques, additionnez les temps opératoires des dix opérations de la gamme d’un ordre de fabrication (OF). Cette somme, hors attente, vaut en moyenne 54 heures par OF. Elle est repérée par W. Ainsi, au repère 8, le lancement est autorisé environ 435 heures avant la livraison. Avec la règle étudiée, le poste attend alors deux OF de la même famille pour démarrer.
+\begin{center}\includegraphics[width=.75\linewidth]{results/lot-fenetre-coef/slide_otd.png}\end{center}
+{\small L’axe vertical donne le pourcentage d’ordres livrés à la date promise ou avant. La courbe « temoin » correspond au démarrage dès le premier ordre. La courbe « k025 » correspond à la règle de regroupement étudiée ci-dessous. Les barres indiquent les intervalles à 95 \%.}
+\textbf{Le signal précoce.} Quand l’avance passe de 272 à 435 heures, la part livrée à l’heure reste proche de 99\,\% avec le minimum progressif. Pourtant, l'encours a presque doublé. Plus loin, avec 1 630 heures d’avance, l'atelier contient près de cent ordres et une commande sur quatre manque sa date. L'attente pour réunir assez d'ordres de la même famille consomme l'avance accordée.
+\newpage\section*{Ce qui se passe dans l’atelier}
+\begin{center}\includegraphics[width=.75\linewidth]{results/lot-fenetre-coef/slide_meca.png}\end{center}
+{\small Les ronds orange donnent le nombre moyen d’ordres regroupés quand le minimum augmente sur l’axe gauche. Les carrés bleus donnent le nombre moyen d’ordres en atelier quand un ordre suffit pour démarrer sur l’axe droit. Avec 2 445 heures d’avance, l’encours avec le minimum croissant atteint 170 ordres en moyenne.}
+\begin{center}\includegraphics[width=.75\linewidth]{results/lot-fenetre-coef/slide_zones.png}\end{center}
+{\small Avec le minimum croissant, les zones verte, jaune et rouge correspondent aux trois tiers du temps disponible entre lancement et date promise. En noir figurent les ordres terminés après la date promise.}
+\section*{Comment conduire l'essai en atelier}
+Garder le minimum de lot fixe pendant l'ajustement de la fenêtre. Relever sur la même période le pourcentage livré à l'heure, le nombre moyen d'ordres en cours et les heures où le goulot attend de réunir un lot. Ces mesures permettent de voir si une avance supplémentaire protège les dates ou immobilise davantage d'ordres.
+\vfill
+{\small\color{petrole} Étude sur l’avance au lancement et les lots de production. Atelier de dix postes, quatre familles, transfert unitaire, charge de 70 à 130\,\%. Chaque règle est testée sur les mêmes dix séries de commandes. Les résultats dépendent des délais clients et des règles de regroupement de cette ligne.}
+\end{document}

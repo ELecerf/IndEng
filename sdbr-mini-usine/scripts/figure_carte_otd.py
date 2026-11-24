@@ -1,0 +1,83 @@
+"""Produire les vues et la table de décision du plan factoriel affiné."""
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+from carte_otd import OUT, summarize
+
+data = pd.read_csv(OUT / "carte-otd-repetitions.csv")
+exploration = summarize(data[data.campagne == "exploration"])
+confirmation = summarize(data[data.campagne == "confirmation"])
+confirmed = confirmation.assign(statut=confirmation.apply(
+    lambda r: "Objectif confirmé" if r.bas >= 95 else "Sous 95 %" if r.haut < 95 else "Incertain", axis=1))
+ref = confirmed[confirmed.couverture == 0].set_index("avance").otd
+confirmed["ecart_temoin"] = confirmed.otd - confirmed.avance.map(ref)
+confirmed.to_csv(OUT/"carte-otd-confirmation.csv",index=False)
+
+decision = []
+for x in sorted(set(exploration.avance) | set(confirmed.avance)):
+    candidates = confirmed[(confirmed.avance == x) & (confirmed.couverture > 0)]
+    good = candidates[candidates.bas >= 95]
+    row = {"avance_pct":x, "couvertures_verifiees":len(candidates),
+           "couvertures_incertaines_pct":", ".join(map(str,candidates[candidates.statut=="Incertain"].couverture)), "couvertures_confirmees_pct":", ".join(map(str,good.couverture)),
+           "couvertures_sous_objectif_pct":", ".join(map(str,candidates[candidates.haut<95].couverture))}
+    if not good.empty:
+        best = good.iloc[-1]
+        row.update(couverture_max_pct=best.couverture,otd=best.otd,lot_min=best.lot_min,
+                   lot_max=best.lot_max,ecart_temoin=best.ecart_temoin)
+    decision.append(row)
+pd.DataFrame(decision).to_csv(OUT/"carte-otd-decision.csv",index=False)
+
+surface = exploration.pivot(index="couverture",columns="avance",values="otd")
+fig = make_subplots(rows=1,cols=2,specs=[[{"type":"scene"},{"type":"xy"}]],
+                    subplot_titles=("Relief de l’OTD", "Réglages vus du dessus"))
+fig.add_trace(go.Surface(x=surface.columns,y=surface.index,z=surface.values,colorscale="Viridis",
+                         colorbar=dict(title="OTD (%)",x=.44),opacity=.8,name="Grille initiale"),1,1)
+fig.add_trace(go.Surface(x=[5,70],y=[0,25],z=[[95,95],[95,95]],showscale=False,opacity=.22,
+                         colorscale=[[0,"#bf5736"],[1,"#bf5736"]],name="Objectif de 95 %",hoverinfo="skip"),1,1)
+hover="Avance %{x}%<br>Couverture %{y}%<br>%{text}<extra></extra>"
+fig.add_trace(go.Scatter3d(x=exploration.avance,y=exploration.couverture,z=exploration.otd,
+                          mode="markers",marker=dict(size=2,color="#182833"),
+                          text=exploration.otd.map(lambda v:f"Exploration : {v:.1f} % à l’heure"),
+                          hovertemplate=hover,name="Exploration"),1,1)
+fig.add_trace(go.Scatter(x=exploration.avance,y=exploration.couverture,mode="markers",
+                         marker=dict(color="#b8bec5",size=5),showlegend=False,
+                         text=exploration.otd.map(lambda v:f"Exploration : {v:.1f} % à l’heure"),
+                         hovertemplate=hover),1,2)
+for state,color in [("Objectif confirmé","#23845d"),("Sous 95 %","#ad3b36"),("Incertain","#bd8411")]:
+    g=confirmed[confirmed.statut==state]
+    labels=[f"{r.otd:.1f} % à l’heure [{r.bas:.1f}–{r.haut:.1f}]<br>Minimum de {r.lot_min} à {r.lot_max} OF" for r in g.itertuples()]
+    fig.add_trace(go.Scatter3d(x=g.avance,y=g.couverture,z=g.otd,mode="markers",
+                              marker=dict(size=3,color=color),text=labels,hovertemplate=hover,
+                              showlegend=False),1,1)
+    fig.add_trace(go.Scatter(x=g.avance,y=g.couverture,mode="markers",
+                            marker=dict(size=7,color=color),text=labels,hovertemplate=hover,name=state),1,2)
+fig.update_layout(title="Livraisons à l’heure selon l’avance au lancement et la couverture du lot<br><sup>100 % en bas · plan orange à 95 % · surface entre les points d’exploration</sup>",
+                  template="plotly_white",height=660,scene=dict(xaxis_title="Avance (% du délai client)",
+                  yaxis_title="Couverture (% de la fenêtre)",zaxis=dict(title="OTD (%)",range=[100,0])),
+                  legend=dict(orientation="h",y=-.17))
+fig.update_xaxes(title_text="Avance (% du délai client)",row=1,col=2)
+fig.update_yaxes(title_text="Couverture (% de la fenêtre)",row=1,col=2)
+fig.write_html(OUT/"carte-otd.html",include_plotlyjs=True)
+
+pdf, (ax, top) = plt.subplots(1,2,figsize=(12,5),subplot_kw={},layout="constrained")
+ax.remove()
+ax=pdf.add_subplot(121,projection="3d")
+import numpy as np
+x,y=np.meshgrid(surface.columns,surface.index)
+ax.plot_surface(x,y,surface.values,cmap="viridis",alpha=.82)
+ax.scatter(exploration.avance,exploration.couverture,exploration.otd,s=4,color="#162d37")
+ax.plot_surface(np.array([[5,70],[5,70]]),np.array([[0,0],[25,25]]),np.full((2,2),95),color="#bf5736",alpha=.25)
+ax.set(xlabel="Avance (%)",ylabel="Couverture (%)",zlabel="OTD (%)",zlim=(100,0))
+top.scatter(exploration.avance,exploration.couverture,s=8,color="#b8bec5",label="Exploration seule")
+for state,color in [("Objectif confirmé","#23845d"),("Sous 95 %","#ad3b36"),("Incertain","#bd8411")]:
+    g=confirmed[confirmed.statut==state]
+    top.scatter(g.avance,g.couverture,s=16,color=color,label=state)
+top.set(xlabel="Avance (% du délai client)",ylabel="Couverture (% de la fenêtre)",title="Objectif de 95 %")
+top.legend(fontsize=8)
+top.grid(alpha=.2)
+pdf.savefig(OUT/"carte-otd.pdf")
